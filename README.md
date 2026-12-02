@@ -112,6 +112,7 @@ The same commands are available as MCP tools (`figma_<name>`) and on the command
 | `styles` | local paint, text, effect and grid styles |
 | `css <id>` | Figma's own computed CSS for a node |
 | `text <id>` | every text layer with its type style |
+| `flows [<id>] [--page] [--limit]` | prototype interactions: trigger → action → destination, transition (ms, easing), flow starting points |
 | `svg <id>` / `png <id>` | exports (`-o file.svg` / `-o file.png` writes the file itself) |
 | `select <id>` | moves Figma to the node: switches page, selects it, zooms in |
 | `capture [--page] [--out] [--depth] [--previews]` | everything above in one folder, plus a preview PNG per screen |

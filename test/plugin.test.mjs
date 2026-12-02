@@ -78,6 +78,7 @@ test('read-only: no plugin command except select writes anything (FR-018)', asyn
     node: { id: '1:1', depth: 4 },
     css: { id: '1:1' },
     text: { id: '1:1' },
+    flows: { page: 'Screens' },
     svg: { id: '1:1' },
     png: { id: '1:1', maxEdge: 500 },
     index: {},
@@ -113,4 +114,52 @@ test('the stub really does throw on mutation (guards the guard)', () => {
   assert.throws(() => plugin.figma.createFrame(), /mutation: createFrame/);
   assert.throws(() => (plugin.figma.root.children[0].children[0].name = 'x'), /mutation: name/);
   assert.throws(() => plugin.figma.root.children[0].children[0].remove(), /mutation: remove/);
+});
+
+test('flows: trigger, action, named destination, transition and starting points', async () => {
+  const doc = sampleDoc();
+  const screens = doc.pages[0];
+  const section = screens.children.find((n) => n.id === '1:10');
+  const login = section.children.find((n) => n.id === '1:11');
+  login.reactions = [
+    {
+      trigger: { type: 'ON_CLICK' },
+      actions: [
+        {
+          type: 'NODE',
+          destinationId: '2:1',
+          navigation: 'NAVIGATE',
+          transition: { type: 'SMART_ANIMATE', duration: 0.3, easing: { type: 'EASE_OUT' } },
+        },
+      ],
+    },
+  ];
+  const card = section.children.find((n) => n.id === '1:12');
+  // Older files: a single `action`, and a destination that is not in the file.
+  card.reactions = [{ trigger: { type: 'AFTER_TIMEOUT', timeout: 1.5 }, action: { type: 'NODE', destinationId: '9:9' } }];
+  screens.flowStartingPoints = [{ nodeId: '1:11', name: 'Sign in' }];
+
+  const plugin = loadPlugin(doc);
+  const answer = JSON.parse(JSON.stringify(await plugin.run('flows', {})));
+  assert.equal(answer.page.name, 'Screens');
+  assert.equal(answer.count, 2);
+  assert.equal(answer.truncated, false);
+  assert.deepEqual(answer.flowStartingPoints.map((s) => [s.name, s.start.name]), [['Sign in', 'Login']]);
+
+  const [first, second] = answer.interactions;
+  assert.equal(first.id, '1:11');
+  const action = first.reactions[0].actions[0];
+  assert.equal(first.reactions[0].trigger.type, 'ON_CLICK');
+  assert.equal(action.destination.name, 'Settings');
+  assert.deepEqual(action.transition, {
+    type: 'SMART_ANIMATE',
+    durationMs: 300,
+    easing: { type: 'EASE_OUT', css: 'ease-out' },
+  });
+  assert.equal(second.reactions[0].trigger.timeoutMs, 1500);
+  assert.match(second.reactions[0].actions[0].destination.name, /library node/);
+
+  const one = JSON.parse(JSON.stringify(await plugin.run('flows', { id: '1:11' })));
+  assert.equal(one.count, 1);
+  await assert.rejects(plugin.run('flows', { page: '*' }), /one page at a time/);
 });

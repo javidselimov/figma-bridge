@@ -85,10 +85,217 @@ function compact(obj) {
   return obj;
 }
 
+// ----------------------------------------------------------------- prototype
+
+/** `reactions` throws on some node types and in some editor modes; treat that as none. */
+function reactionsOf(node) {
+  try {
+    const list = node.reactions;
+    return Array.isArray(list) ? list : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+/** Older files carry a single `action`; newer ones an `actions` list. */
+const actionsOf = (reaction) =>
+  Array.isArray(reaction.actions) ? reaction.actions : reaction.action ? [reaction.action] : [];
+
+// Only the presets whose curve equals the CSS keyword of the same name. The
+// others (backs, springs) are passed through raw rather than guessed.
+const CSS_EASING = {
+  LINEAR: 'linear',
+  EASE_IN: 'ease-in',
+  EASE_OUT: 'ease-out',
+  EASE_IN_AND_OUT: 'ease-in-out',
+};
+
+function easingOf(easing) {
+  if (!easing) return undefined;
+  const out = { type: easing.type };
+  const bezier = easing.easingFunctionCubicBezier;
+  if (bezier) {
+    out.cubicBezier = bezier;
+    out.css = `cubic-bezier(${bezier.x1}, ${bezier.y1}, ${bezier.x2}, ${bezier.y2})`;
+  } else if (CSS_EASING[easing.type]) {
+    out.css = CSS_EASING[easing.type];
+  }
+  if (easing.easingFunctionSpring) out.spring = easing.easingFunctionSpring;
+  return out;
+}
+
+function transitionOf(t) {
+  if (!t) return undefined;
+  return compact({
+    type: t.type,
+    direction: t.direction,
+    matchLayers: typeof t.matchLayers === 'boolean' ? t.matchLayers : undefined,
+    durationMs: typeof t.duration === 'number' ? Math.round(t.duration * 1000) : undefined,
+    easing: easingOf(t.easing),
+  });
+}
+
+function triggerOf(t) {
+  if (!t) return null;
+  const out = { type: t.type };
+  if (typeof t.timeout === 'number') out.timeoutMs = Math.round(t.timeout * 1000);
+  if (typeof t.delay === 'number' && t.delay) out.delayMs = Math.round(t.delay * 1000);
+  if (t.keyCodes) out.keyCodes = t.keyCodes;
+  if (t.device) out.device = t.device;
+  if (typeof t.mediaHitTime === 'number') out.mediaHitTime = t.mediaHitTime;
+  return out;
+}
+
+/** Resolves destination and variable ids to names, once per id per command. */
+function makeResolver() {
+  const nodes = {};
+  const variables = {};
+  return {
+    async node(id) {
+      if (!id) return null;
+      if (!(id in nodes)) {
+        let n = null;
+        try {
+          n = await figma.getNodeByIdAsync(id);
+        } catch (err) {
+          n = null;
+        }
+        // Usually a library node that is not imported into this file; the
+        // interaction's `component` still names the set and its axes.
+        if (!n) nodes[id] = { id, name: '(not in this file — library node)' };
+        else {
+          const parent = n.parent;
+          nodes[id] = compact({
+            id: n.id,
+            name: n.name,
+            type: n.type,
+            size: box(n),
+            // A CHANGE_TO target is a variant: its set says which component swaps.
+            set: parent && parent.type === 'COMPONENT_SET' ? { id: parent.id, name: parent.name } : undefined,
+          });
+        }
+      }
+      return nodes[id];
+    },
+    async variable(id) {
+      if (!id) return null;
+      if (!(id in variables)) {
+        let v = null;
+        try {
+          v = await figma.variables.getVariableByIdAsync(id);
+        } catch (err) {
+          v = null;
+        }
+        variables[id] = v ? { id, name: v.name, type: v.resolvedType } : { id, name: '(unresolved)' };
+      }
+      return variables[id];
+    },
+  };
+}
+
+async function actionOf(a, resolve) {
+  if (!a) return null;
+  switch (a.type) {
+    case 'NODE':
+      return compact({
+        type: 'NODE',
+        navigation: a.navigation,
+        // null means Figma itself gave no destinationId (seen on library instances).
+        destination: a.destinationId ? await resolve.node(a.destinationId) : null,
+        transition: transitionOf(a.transition),
+        preserveScrollPosition: a.preserveScrollPosition || undefined,
+        resetScrollPosition: a.resetScrollPosition || undefined,
+        resetInteractiveComponents: a.resetInteractiveComponents || undefined,
+        resetVideoPosition: a.resetVideoPosition || undefined,
+        overlayRelativePosition: a.overlayRelativePosition,
+      });
+    case 'URL':
+      return compact({ type: 'URL', url: a.url, openInNewTab: a.openInNewTab });
+    case 'SET_VARIABLE':
+      return compact({
+        type: 'SET_VARIABLE',
+        variable: await resolve.variable(a.variableId),
+        value: a.variableValue,
+      });
+    case 'CONDITIONAL': {
+      const blocks = [];
+      for (const b of a.conditionalBlocks || []) {
+        const actions = [];
+        for (const inner of b.actions || []) actions.push(await actionOf(inner, resolve));
+        blocks.push(compact({ condition: b.condition, actions }));
+      }
+      return { type: 'CONDITIONAL', blocks };
+    }
+    default:
+      // BACK, CLOSE, UPDATE_MEDIA_RUNTIME, SET_VARIABLE_MODE …: already plain.
+      return Object.assign({}, a);
+  }
+}
+
+/**
+ * For an instance: its main component, set and sibling variants. A CHANGE_TO
+ * between library variants cannot be resolved by id, but the variant names
+ * (Default / Hover / Open …) say what the interaction toggles.
+ */
+async function componentOf(node) {
+  if (node.type !== 'INSTANCE') return undefined;
+  let main = null;
+  try {
+    main = await node.getMainComponentAsync();
+  } catch (err) {
+    main = null;
+  }
+  if (!main) return undefined;
+  const set = main.parent && main.parent.type === 'COMPONENT_SET' ? main.parent : null;
+
+  // Axes, not the variant list: a kit Button set has 700 variants.
+  let axes;
+  try {
+    const defs = set ? set.componentPropertyDefinitions : null;
+    for (const key of Object.keys(defs || {})) {
+      if (defs[key].type !== 'VARIANT') continue;
+      axes = axes || {};
+      axes[key] = defs[key].variantOptions;
+    }
+  } catch (err) {
+    axes = undefined;
+  }
+
+  // Where this instance sits on those axes (state=default, open=false …).
+  let current;
+  try {
+    const props = node.componentProperties || {};
+    for (const key of Object.keys(props)) {
+      if (props[key].type !== 'VARIANT') continue;
+      current = current || {};
+      current[key] = props[key].value;
+    }
+  } catch (err) {
+    current = undefined;
+  }
+
+  return compact({
+    id: main.id,
+    name: main.name,
+    remote: main.remote || undefined,
+    set: set ? { id: set.id, name: set.name } : undefined,
+    current,
+    axes,
+  });
+}
+
+/** The top-level frame a node sits in — the "screen" of the prototype. */
+function screenOf(node) {
+  let n = node;
+  while (n.parent && n.parent.type !== 'PAGE' && n.parent.type !== 'DOCUMENT') n = n.parent;
+  return n === node ? undefined : { id: n.id, name: n.name };
+}
+
 /**
  * @param depth mirrors the REST `depth` param: 1 is the node with no children.
  */
 function serialize(node, depth) {
+  const reactions = reactionsOf(node);
   const out = compact({
     id: node.id,
     name: node.name,
@@ -144,6 +351,13 @@ function serialize(node, depth) {
     strokeAlign: node.strokeAlign,
     strokeDashes: Array.isArray(node.dashPattern) && node.dashPattern.length ? node.dashPattern : undefined,
     effects: effects(node.effects),
+
+    // Prototype: what happens on click/hover/…, and how the frame scrolls.
+    // Raw plugin-API shape (durations in seconds); `flows` gives the readable form.
+    reactions: reactions.length ? reactions : undefined,
+    overflowDirection:
+      node.overflowDirection && node.overflowDirection !== 'NONE' ? node.overflowDirection : undefined,
+    scrollBehavior: node.scrollBehavior && node.scrollBehavior !== 'SCROLLS' ? node.scrollBehavior : undefined,
 
     characters: node.type === 'TEXT' ? node.characters : undefined,
     style: node.type === 'TEXT' ? compact(typeStyle(node)) : undefined,
@@ -546,6 +760,75 @@ async function cmdText(args) {
   return { id: root.id, name: root.name, count: out.length, texts: out };
 }
 
+/**
+ * Every prototype interaction under a node (or on a page): trigger → action →
+ * destination + transition, plus the page's flow starting points. Names are
+ * resolved so the answer reads without a second lookup.
+ */
+async function cmdFlows(args) {
+  const limit = clamp(Number(args.limit) || 500, 1, 5000);
+  const resolve = makeResolver();
+  let roots;
+  let page = null;
+  if (args.id) {
+    const root = await getNode(args.id);
+    roots = [root];
+    page = root;
+    while (page && page.type !== 'PAGE') page = page.parent;
+  } else {
+    // Flow starting points belong to one page, so the answer is per page.
+    if (args.page === '*') throw new Error('flows reads one page at a time: give a page name or id');
+    [page] = await getPages(args.page);
+    roots = [page];
+  }
+
+  const hits = [];
+  let truncated = false;
+  const visit = (n) => {
+    if (!reactionsOf(n).length) return;
+    if (hits.length >= limit) {
+      truncated = true;
+      return false;
+    }
+    hits.push(n);
+  };
+  for (const root of roots) {
+    if (root.type !== 'PAGE') visit(root);
+    if (!truncated) walk(root, visit);
+  }
+
+  const interactions = [];
+  for (const n of hits) {
+    // First: loading the main component imports the library set, which is what
+    // lets a CHANGE_TO destination id resolve below.
+    const component = await componentOf(n);
+    const reactions = [];
+    for (const r of reactionsOf(n)) {
+      const actions = [];
+      for (const a of actionsOf(r)) actions.push(await actionOf(a, resolve));
+      reactions.push({ trigger: triggerOf(r.trigger), actions });
+    }
+    interactions.push(
+      compact({ id: n.id, name: n.name, type: n.type, screen: screenOf(n), component, reactions })
+    );
+  }
+
+  let starts;
+  if (page && Array.isArray(page.flowStartingPoints)) {
+    starts = [];
+    for (const s of page.flowStartingPoints) starts.push({ name: s.name, start: await resolve.node(s.nodeId) });
+  }
+
+  return compact({
+    page: page ? { id: page.id, name: page.name } : undefined,
+    root: args.id ? brief(roots[0]) : undefined,
+    flowStartingPoints: starts,
+    count: interactions.length,
+    truncated,
+    interactions,
+  });
+}
+
 async function run(cmd, args) {
   switch (cmd) {
     case 'ping':
@@ -621,6 +904,9 @@ async function run(cmd, args) {
 
     case 'text':
       return cmdText(args);
+
+    case 'flows':
+      return cmdFlows(args);
 
     case 'svg': {
       const node = await getNode(args.id);

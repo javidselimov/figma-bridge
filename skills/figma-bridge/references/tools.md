@@ -102,6 +102,13 @@ Cost legend: **cheap** = small answer, use freely; **medium** = can be large, sc
 - Cost: medium
 - Use when: you need the exact copy and typography of a screen or component.
 
+### figma_flows
+
+- CLI: `figma-bridge flows [<id>] [--page] [--limit]`
+- Answers: prototype interactions: trigger → action → destination (with its name), transition (type, duration in ms, easing as CSS where it maps), and the page's flow starting points.
+- Cost: medium to high (walks the whole page without an id)
+- Use when: building navigation, hover/click states, overlays or animations. It reads the settings, it cannot play the prototype; for smart animate, read the source and destination frames with `figma_node` and compare.
+
 ### figma_variables
 
 - CLI: `figma-bridge variables`

@@ -6,6 +6,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- `flows` (`figma_flows`): prototype interactions under a node or on a page — trigger, action (navigate, overlay, change variant, scroll to, URL, set variable, conditional), destination resolved to its name, transition with duration in ms and easing as CSS where it maps, the instance's variant axes, and the page's flow starting points.
+- `node` now includes a node's raw `reactions`, `overflowDirection` and non-default `scrollBehavior`.
+
 ## [1.1.0]
 
 ### Added

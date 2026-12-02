@@ -131,6 +131,18 @@ export const COMMANDS = [
     args: { id: { type: 'string', positional: true, required: true, desc: 'node id' } },
   },
   {
+    name: 'flows',
+    where: 'plugin',
+    summary:
+      'Prototype interactions (what Play does): every node with a reaction under a node or on a page — trigger (click, hover, after delay…), action (navigate, overlay, change variant, scroll to, URL, set variable), destination with its name, transition (smart animate, dissolve, slide…, duration in ms, easing as CSS where it maps), plus the page\'s flow starting points. It reads the settings; it cannot play the prototype — for smart animate, dump the source and destination frames with `node` and compare.',
+    args: {
+      id: { type: 'string', positional: true, desc: 'node id to search under (default: the whole page)' },
+      page: { type: 'string', desc: 'without id: page name or id (default: the current page)' },
+      limit: { type: 'number', default: 500, desc: 'stop after this many interactive nodes' },
+    },
+    big: true,
+  },
+  {
     name: 'svg',
     where: 'plugin',
     summary: 'Export a node as an SVG string. With -o ending in .svg the markup is written on its own.',
