@@ -22,7 +22,7 @@ import { FIGMA_IMPORT, FIGMA_RUN, install, pluginPath } from './lib/plugin-files
 import { PACKAGE, PORT } from './lib/protocol.mjs';
 import { install as installSkill, skillPath } from './lib/skill-files.mjs';
 import { call, ensurePlugin, health, kb, stopHostedRelay } from './lib/rpc.mjs';
-import { capture, healthReport, icons, saveAnswer, setupReport, view } from './lib/tasks.mjs';
+import { capture, defaultImageFile, healthReport, icons, saveAnswer, setupReport, view } from './lib/tasks.mjs';
 
 const colour = !process.env.NO_COLOR && process.stderr.isTTY;
 const RED = colour ? '\x1b[31m' : '';
@@ -184,9 +184,12 @@ async function remote(cmd, args, outFile) {
   }
 
   const { text, ms } = await call(cmd.name, args, { timeout: cmd.big ? 300_000 : 120_000 });
-  if (outFile) {
-    const { file, bytes } = await saveAnswer(cmd, text, outFile);
-    err(`✓ ${shown(file)} — ${kb(bytes)}`);
+  // An image is always a file; without -o it lands next to the other dumps.
+  const target = outFile || (cmd.artifact === 'image' ? defaultImageFile(text) : null);
+  if (target) {
+    const { file, bytes, note } = await saveAnswer(cmd, text, target);
+    err(`✓ ${shown(file)} — ${kb(bytes)}${note ? ` (${note})` : ''}`);
+    if (!outFile) out(file);
   } else if (cmd.artifact === 'svg') {
     out(JSON.parse(text).svg);
   } else {

@@ -11,18 +11,28 @@ import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { BridgeError } from './errors.mjs';
-import { shown, writeOut } from './output.mjs';
+import { defaultOut, shown, writeOut } from './output.mjs';
 import { FIGMA_IMPORT, FIGMA_RUN, installedManifest, defaultPluginDir } from './plugin-files.mjs';
 import { NPX, PACKAGE, PROTOCOL } from './protocol.mjs';
 import { installedSkill } from './skill-files.mjs';
 import { call, callJSON, currentPort, health, kb, slug } from './rpc.mjs';
 
 const PREVIEW_EDGE = 1568;
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/;
 
 /**
- * Writes an answer to `outFile`. Artifact commands (`svg`, `png`) write the
- * thing itself when the extension asks for it, the JSON envelope otherwise.
- * @returns {Promise<{file: string, bytes: number}>}
+ * Where an `image` answer lands when nobody named a file.
+ * @param {string} text the plugin's answer
+ */
+export function defaultImageFile(text) {
+  const { hash, ext } = JSON.parse(text);
+  return defaultOut(`image-${String(hash).slice(0, 16)}.${ext}`);
+}
+
+/**
+ * Writes an answer to `outFile`. Artifact commands (`svg`, `png`, `image`)
+ * write the thing itself when the extension asks for it, the JSON envelope otherwise.
+ * @returns {Promise<{file: string, bytes: number, note?: string}>}
  */
 export async function saveAnswer(cmd, text, outFile) {
   const lower = outFile.toLowerCase();
@@ -34,6 +44,14 @@ export async function saveAnswer(cmd, text, outFile) {
   if ((cmd.artifact === 'png' || cmd.mcp === 'image') && lower.endsWith('.png')) {
     const buf = Buffer.from(JSON.parse(text).base64, 'base64');
     return { file: await writeOut(outFile, buf), bytes: buf.length };
+  }
+  if (cmd.artifact === 'image' && IMAGE_EXT.test(lower)) {
+    const { base64, ext } = JSON.parse(text);
+    // The bytes are written as they are; a wrong extension is the caller's
+    // choice, but worth saying so the file is not mistaken for a conversion.
+    const named = lower.endsWith(`.${ext}`) || (ext === 'jpg' && lower.endsWith('.jpeg'));
+    const buf = Buffer.from(base64, 'base64');
+    return { file: await writeOut(outFile, buf), bytes: buf.length, note: named ? undefined : `the file is ${ext}` };
   }
 
   return { file: await writeOut(outFile, text), bytes: Buffer.byteLength(text) };

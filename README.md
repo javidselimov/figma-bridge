@@ -114,6 +114,8 @@ The same commands are available as MCP tools (`figma_<name>`) and on the command
 | `text <id>` | every text layer with its type style |
 | `flows [<id>] [--page] [--limit]` | prototype interactions: trigger → action → destination, transition (ms, easing), flow starting points |
 | `svg <id>` / `png <id>` | exports (`-o file.svg` / `-o file.png` writes the file itself) |
+| `images <id>` | every raster image fill under a node or page: hash, original size, layers using it |
+| `image [<hash>] [--id]` | the original uploaded file of one image (not a render); written to `figma-bridge-out/image-<hash>.<ext>` unless `-o` |
 | `select <id>` | moves Figma to the node: switches page, selects it, zooms in |
 | `capture [--page] [--out] [--depth] [--previews]` | everything above in one folder, plus a preview PNG per screen |
 | `icons [--map] [--page] [--match] [--out]` | one `.svg` per icon component |

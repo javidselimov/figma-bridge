@@ -150,6 +150,21 @@ Cost legend: **cheap** = small answer, use freely; **medium** = can be large, sc
 - Use when: icons, illustrations, any vector geometry.
 - Key args: `outlineText: true` converts text to paths.
 
+### figma_images
+
+- CLI: `figma-bridge images <id>`
+- Answers: every distinct raster image (photo, illustration) used as a fill under a node or page: hash, original pixel size, scale mode, and up to 10 layers that show it.
+- Cost: cheap to medium (walks the subtree)
+- Use when: the design has photos the project needs. Feed a hash to `figma_image`.
+
+### figma_image
+
+- CLI: `figma-bridge image <hash> [-o file.jpg]` or `figma-bridge image --id <layer id>`
+- Answers: the original uploaded file (PNG/JPG/GIF/WebP bytes, not a render) written to disk; the result names the file. Without `out` it goes to `figma-bridge-out/image-<hash>.<ext>`.
+- Cost: medium (one image download)
+- Use when: you need the photo itself at full resolution. Faster and more reliable than `figma_png` on large files, and never crops or rescales.
+- Key args: `hash` from `figma_images`, or `id` of a layer with an image fill.
+
 ### figma_icons
 
 - CLI: `figma-bridge icons [--page P] [--match M] [--map icon-map.json] [--out dir]`

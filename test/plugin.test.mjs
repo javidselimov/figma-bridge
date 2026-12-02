@@ -67,6 +67,66 @@ test('a mixed fontSize is omitted rather than guessed', async () => {
   assert.equal('fontSize' in nodes['1:3'].document.style, false);
 });
 
+function photoDoc() {
+  const photo = (id, hash, visible) => ({
+    id,
+    name: `Photo ${id}`,
+    type: 'RECTANGLE',
+    absoluteBoundingBox: { x: 0, y: 0, width: 200, height: 100 },
+    fills: [{ type: 'IMAGE', imageHash: hash, scaleMode: 'FILL', visible }],
+  });
+  return {
+    pages: [
+      {
+        id: '5:0',
+        name: 'About',
+        children: [
+          {
+            id: '5:1',
+            name: 'Team',
+            type: 'FRAME',
+            absoluteBoundingBox: { x: 0, y: 0, width: 800, height: 600 },
+            fills: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }],
+            children: [photo('5:2', 'h1'), photo('5:3', 'h1'), photo('5:4', 'h2', false)],
+          },
+        ],
+      },
+    ],
+    images: {
+      h1: { bytes: [0x89, 0x50, 0x4e, 0x47, 0, 0], width: 1200, height: 600 },
+      h2: { bytes: [0xff, 0xd8, 0xff, 0xe0], width: 400, height: 400 },
+    },
+  };
+}
+
+test('images: one entry per hash with original size and the layers that use it', async () => {
+  const answer = await loadPlugin(photoDoc()).run('images', { id: '5:0' });
+  assert.equal(answer.count, 2);
+  const [h1, h2] = answer.images;
+  assert.equal(h1.hash, 'h1');
+  assert.deepEqual(h1.size, { width: 1200, height: 600 });
+  assert.equal(h1.layerCount, 2);
+  assert.deepEqual(h1.layers.map((l) => l.id), ['5:2', '5:3']);
+  assert.equal(h2.layers[0].hidden, true);
+});
+
+test('image: original bytes by hash or by layer, with the real file type', async () => {
+  const plugin = loadPlugin(photoDoc());
+  const byHash = await plugin.run('image', { hash: 'h2' });
+  assert.equal(byHash.ext, 'jpg');
+  assert.equal(byHash.mime, 'image/jpeg');
+  assert.equal(Buffer.from(byHash.base64, 'base64').length, 4);
+
+  const byLayer = await plugin.run('image', { id: '5:2' });
+  assert.equal(byLayer.hash, 'h1');
+  assert.equal(byLayer.ext, 'png');
+  assert.deepEqual(byLayer.layer, { id: '5:2', name: 'Photo 5:2', type: 'RECTANGLE' });
+
+  await assert.rejects(plugin.run('image', { id: '5:1' }), /has no image fill/);
+  await assert.rejects(plugin.run('image', { hash: 'nope' }), /No image with hash nope/);
+  await assert.rejects(plugin.run('image', {}), /needs a hash/);
+});
+
 test('unknown nodes and commands fail with a message', async () => {
   await assert.rejects(fresh().run('node', { id: '9:9' }), /Node 9:9 not found/);
   await assert.rejects(fresh().run('nope'), /Unknown command `nope`/);
@@ -81,12 +141,14 @@ test('read-only: no plugin command except select writes anything (FR-018)', asyn
     flows: { page: 'Screens' },
     svg: { id: '1:1' },
     png: { id: '1:1', maxEdge: 500 },
+    images: { id: '1:1' },
+    image: { hash: 'abc' },
     index: {},
     screens: { page: '*' },
     sets: { page: '*' },
     components: { page: '*' },
   };
-  const plugin = fresh();
+  const plugin = loadPlugin({ ...sampleDoc(), images: { abc: { bytes: [0xff, 0xd8, 0xff], width: 1, height: 1 } } });
   plugin.figma.currentPage.selection = []; // seed through the allowed setter
   const before = plugin.writes.length;
 

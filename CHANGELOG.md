@@ -10,6 +10,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 - `flows` (`figma_flows`): prototype interactions under a node or on a page — trigger, action (navigate, overlay, change variant, scroll to, URL, set variable, conditional), destination resolved to its name, transition with duration in ms and easing as CSS where it maps, the instance's variant axes, and the page's flow starting points.
 - `node` now includes a node's raw `reactions`, `overflowDirection` and non-default `scrollBehavior`.
+- `images` (`figma_images`): every distinct raster image used as a fill under a node or page — hash, original pixel size, scale mode, and the layers that show it.
+- `image` (`figma_image`): the original uploaded file of one image (PNG/JPG/GIF/WebP bytes, not a render) by hash or by layer id. Always written to a file — `-o`/`out`, otherwise `figma-bridge-out/image-<hash>.<ext>` — never returned inline as base64.
+
+### Fixed
+
+- Looking up an unknown node id (a typo, an `I…;…` instance id) no longer falls back to loading every page, which never returned on large files and took the plugin down. The miss now fails at once with `Node … not found`; a page id loads only that page.
 
 ## [1.1.0]
 

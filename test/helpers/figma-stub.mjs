@@ -30,7 +30,7 @@ const MUTATORS = [
  */
 
 /**
- * @param {{ file?: string, pages: Spec[], currentPage?: number }} doc
+ * @param {{ file?: string, pages: Spec[], currentPage?: number, images?: Record<string, { bytes: number[], width: number, height: number }> }} doc
  */
 export function loadPlugin(doc) {
   /** @type {Map<string, any>} */
@@ -116,6 +116,16 @@ export function loadPlugin(doc) {
       return byId.get(id) || null;
     },
     base64Encode: (bytes) => Buffer.from(bytes).toString('base64'),
+    /** `doc.images` maps a hash to `{ bytes, width, height }`. */
+    getImageByHash(hash) {
+      const img = doc.images && doc.images[hash];
+      if (!img) return null;
+      return {
+        hash,
+        getBytesAsync: async () => new Uint8Array(img.bytes),
+        getSizeAsync: async () => ({ width: img.width, height: img.height }),
+      };
+    },
     variables: {
       getLocalVariableCollectionsAsync: async () => [],
       getLocalVariablesAsync: async () => [],

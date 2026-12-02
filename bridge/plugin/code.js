@@ -390,21 +390,18 @@ const normaliseId = (id) => String(id).trim().replace(/-/g, ':');
 
 async function getNode(id) {
   const wanted = normaliseId(id);
+  // `getNodeByIdAsync` reaches nodes on unloaded pages by itself. Falling back
+  // to `loadAllPagesAsync()` on a miss never returns on a large file: every
+  // typo or `I…;…` id wedged the job and then took the plugin down.
   let hit = null;
   try {
     hit = await figma.getNodeByIdAsync(wanted);
   } catch (err) {
-    hit = null; // usually "page not loaded" — the retry below fixes that
-  }
-  if (!hit) {
-    await loadPages();
-    try {
-      hit = await figma.getNodeByIdAsync(wanted);
-    } catch (err) {
-      hit = null;
-    }
+    hit = null;
   }
   if (!hit) throw new Error(`Node ${wanted} not found in this file. Try \`find\` or \`index\`.`);
+  // A page's children are only there once that one page is loaded.
+  if (hit.type === 'PAGE') await hit.loadAsync();
   return hit;
 }
 
@@ -749,6 +746,89 @@ async function cmdPng(args) {
   });
 }
 
+// -------------------------------------------------------------------- images
+//
+// The uploaded image itself, not a render. Reading an image fill's bytes is a
+// plain fetch from Figma's image store, so it works where `exportAsync` to PNG
+// is slow or hangs (large files), and it returns the original resolution.
+
+/** IMAGE paints in fills and strokes, visible or not. */
+function imagePaints(node) {
+  const out = [];
+  for (const list of [plain(node.fills), plain(node.strokes)]) {
+    if (!Array.isArray(list)) continue;
+    for (const p of list) if (p.type === 'IMAGE' && p.imageHash) out.push(p);
+  }
+  return out;
+}
+
+function mimeOf(bytes) {
+  const b = (i) => bytes[i];
+  if (b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4e && b(3) === 0x47) return { mime: 'image/png', ext: 'png' };
+  if (b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (b(0) === 0x47 && b(1) === 0x49 && b(2) === 0x46) return { mime: 'image/gif', ext: 'gif' };
+  if (b(0) === 0x52 && b(1) === 0x49 && b(2) === 0x46 && b(3) === 0x46 && b(8) === 0x57 && b(9) === 0x45)
+    return { mime: 'image/webp', ext: 'webp' };
+  return { mime: 'application/octet-stream', ext: 'bin' };
+}
+
+async function imageSize(hash) {
+  try {
+    const image = figma.getImageByHash(hash);
+    return image ? await image.getSizeAsync() : undefined;
+  } catch (err) {
+    return undefined;
+  }
+}
+
+/** Every distinct image under a node, with the layers that use it. */
+async function cmdImages(args) {
+  const root = await getNode(args.id);
+  const byHash = {};
+  const take = (n) => {
+    for (const p of imagePaints(n)) {
+      const entry = (byHash[p.imageHash] = byHash[p.imageHash] || { hash: p.imageHash, scaleMode: p.scaleMode, layers: [] });
+      entry.layers.push(compact({ id: n.id, name: n.name, size: box(n), hidden: p.visible === false || undefined }));
+    }
+  };
+  take(root);
+  walk(root, take);
+
+  const LAYER_CAP = 10;
+  const images = [];
+  for (const entry of Object.values(byHash)) {
+    images.push(
+      compact({
+        hash: entry.hash,
+        size: await imageSize(entry.hash),
+        scaleMode: entry.scaleMode,
+        layerCount: entry.layers.length,
+        layers: entry.layers.slice(0, LAYER_CAP),
+      })
+    );
+  }
+  return { id: root.id, name: root.name, count: images.length, images };
+}
+
+/** One image's original bytes, by hash (from `images`) or by the layer that shows it. */
+async function cmdImage(args) {
+  let hash = args.hash;
+  let layer;
+  if (!hash) {
+    if (!args.id) throw new Error('`image` needs a hash (see `images`) or a layer id.');
+    const node = await getNode(args.id);
+    const paints = imagePaints(node);
+    if (!paints.length) throw new Error(`${node.name} has no image fill. Run \`images ${node.id}\` to find the layers that do.`);
+    hash = paints[0].imageHash;
+    layer = brief(node);
+  }
+  const image = figma.getImageByHash(hash);
+  if (!image) throw new Error(`No image with hash ${hash} in this file.`);
+  const bytes = await image.getBytesAsync();
+  const size = await image.getSizeAsync();
+  return compact(Object.assign({ hash, layer, size, bytes: bytes.length }, mimeOf(bytes), { base64: figma.base64Encode(bytes) }));
+}
+
 async function cmdText(args) {
   const root = await getNode(args.id);
   const out = [];
@@ -907,6 +987,12 @@ async function run(cmd, args) {
 
     case 'flows':
       return cmdFlows(args);
+
+    case 'images':
+      return cmdImages(args);
+
+    case 'image':
+      return cmdImage(args);
 
     case 'svg': {
       const node = await getNode(args.id);

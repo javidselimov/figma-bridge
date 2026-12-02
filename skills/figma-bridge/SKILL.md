@@ -93,7 +93,7 @@ Vector geometry is not in `figma_node` output; use `figma_svg`.
 | Tokens as CSS variables | `figma_variables` → `figma_styles` | [recipe](references/workflows.md#design-tokens-as-css-variables) |
 | Build a component | `figma_view` + `figma_node` + `figma_css` + `figma_text` (+ `figma_sets`) | [recipe](references/workflows.md#build-a-component-from-a-node) |
 | Whole page into the project | `figma_capture` | [recipe](references/workflows.md#capture-a-page-into-the-project) |
-| Icons / assets | `figma_icons`, `figma_svg`, `figma_png` | [recipe](references/workflows.md#export-icons) |
+| Icons / assets | `figma_icons`, `figma_svg`, `figma_png`; photos: `figma_images` → `figma_image` | [recipe](references/workflows.md#export-icons) |
 | Show a node in Figma | `figma_select` | navigation only |
 
 ## Without MCP tools

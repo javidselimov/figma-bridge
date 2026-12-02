@@ -16,7 +16,7 @@ import { inputSchema, mcpCommands, byName, normalise } from './lib/commands.mjs'
 import { defaultOut, shown } from './lib/output.mjs';
 import { MCP_REVISIONS, PACKAGE } from './lib/protocol.mjs';
 import { call, ensurePlugin, ensureRelay, kb, slug } from './lib/rpc.mjs';
-import { capture, healthReport, icons, saveAnswer, view } from './lib/tasks.mjs';
+import { capture, defaultImageFile, healthReport, icons, saveAnswer, view } from './lib/tasks.mjs';
 
 const INLINE_LIMIT = 64 * 1024; // above this a text answer is written to disk
 
@@ -97,10 +97,14 @@ async function runTool(name, raw) {
   const answer = await call(cmd.name, args, { timeout: cmd.big ? 300_000 : 120_000 });
   const bytes = Buffer.byteLength(answer.text);
 
-  if (outFile) {
-    const saved = await saveAnswer(cmd, answer.text, outFile);
+  // An image is a file, never an inline answer: base64 in a context window is noise.
+  const target = outFile || (cmd.artifact === 'image' ? defaultImageFile(answer.text) : null);
+
+  if (target) {
+    const saved = await saveAnswer(cmd, answer.text, target);
     const what = cmd.artifact ? '' : `\n\n${outline(answer.text)}`; // an SVG has no shape worth outlining
-    return text(`Wrote ${shown(saved.file)} — ${kb(saved.bytes)} in ${answer.ms} ms.${what}`);
+    const note = saved.note ? ` (${saved.note})` : '';
+    return text(`Wrote ${shown(saved.file)} — ${kb(saved.bytes)} in ${answer.ms} ms${note}.${what}`);
   }
 
   if (bytes > INLINE_LIMIT) {

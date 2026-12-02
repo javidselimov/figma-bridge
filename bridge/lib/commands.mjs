@@ -30,7 +30,7 @@ import { OUT_DIR } from './output.mjs';
  * @property {string} summary
  * @property {Record<string, Arg>} args
  * @property {boolean} [big] 300 s timeout instead of 120 s
- * @property {'svg'|'png'} [artifact] `-o` with that extension writes the artefact itself
+ * @property {'svg'|'png'|'image'} [artifact] `-o` with that extension writes the artefact itself
  * @property {'text'|'image'} [mcp]
  */
 
@@ -151,6 +151,25 @@ export const COMMANDS = [
       outlineText: { type: 'boolean', default: false, desc: 'convert text to paths' },
     },
     artifact: 'svg',
+  },
+  {
+    name: 'images',
+    where: 'plugin',
+    summary:
+      'Every distinct image (photo, illustration) used as a fill under a node or page: hash, original pixel size, scale mode, and the layers that show it. Feed a hash to `image`.',
+    args: { id: { type: 'string', positional: true, required: true, desc: 'node or page id to search under' } },
+  },
+  {
+    name: 'image',
+    where: 'plugin',
+    summary:
+      `The original uploaded file of one image fill (PNG/JPG/GIF/WebP bytes, not a render) by hash from \`images\`, or by a layer id. Always written to a file: -o/out ending in .png/.jpg/.gif/.webp, otherwise ${OUT_DIR}/image-<hash>.<ext>.`,
+    args: {
+      hash: { type: 'string', positional: true, desc: 'image hash from `images`' },
+      id: { type: 'string', desc: 'instead of a hash: a layer with an image fill (its first one is taken)' },
+    },
+    artifact: 'image',
+    big: true,
   },
   {
     name: 'png',
